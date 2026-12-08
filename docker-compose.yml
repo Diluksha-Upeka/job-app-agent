@@ -1,0 +1,43 @@
+services:
+  api:
+    build:
+      context: .
+      target: runtime
+    image: job-app-agent:latest
+    ports:
+      - "8000:8000"
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:?set GROQ_API_KEY in your .env}
+      LOG_FORMAT: json
+      CHECKPOINT_PATH: /data/checkpoints.sqlite
+      ENABLE_HUMAN_REVIEW: "true"
+    volumes:
+      - checkpoints:/data
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: .
+      target: runtime
+    image: job-app-agent:latest
+    command:
+      - streamlit
+      - run
+      - app.py
+      - --server.port=8501
+      - --server.address=0.0.0.0
+      - --server.headless=true
+    ports:
+      - "8501:8501"
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:?set GROQ_API_KEY in your .env}
+      CHECKPOINT_PATH: /data/checkpoints.sqlite
+    volumes:
+      - checkpoints:/data
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  # Shared so the UI and API can resume each other's suspended runs.
+  checkpoints:

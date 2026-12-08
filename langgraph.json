@@ -1,0 +1,8 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "job_application_agent": "./src/job_agent/graphs/main_graph.py:build_graph"
+  },
+  "env": ".env",
+  "python_version": "3.11"
+}
