@@ -1,9 +1,24 @@
+# Python
 __pycache__/
 *.pyc
+*.egg-info/
+dist/
+build/
+
+# Environments
 .env
 .venv/
 venv/
-dist/
-*.egg-info/
+
+# Tooling caches
 .ruff_cache/
 .pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime state: checkpoint and store databases
+data/*
+!data/.gitkeep
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
