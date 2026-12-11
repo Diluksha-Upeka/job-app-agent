@@ -112,6 +112,27 @@ def _extract_main_content(soup: BeautifulSoup) -> str | None:
     return None
 
 
+def _status_message(status: int) -> str:
+    """Say what a failed status actually means; a 404 is not a bot block."""
+    if status in (404, 410):
+        return (
+            f"That page wasn't found (HTTP {status}). The posting may have closed, "
+            "or the link may be incomplete. Check it opens in your browser, or "
+            "paste the job description text instead."
+        )
+    if status in (401, 403, 429):
+        return (
+            f"The site refused the request (HTTP {status}). Many job boards block "
+            "automated fetching. Paste the job description text instead."
+        )
+    if status >= 500:
+        return (
+            f"The site had an error (HTTP {status}). Try again in a minute, or "
+            "paste the job description text instead."
+        )
+    return f"The site returned HTTP {status}. Paste the job description text instead."
+
+
 def _collapse_blank_lines(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
@@ -139,8 +160,10 @@ def fetch_job_text(job_input: str, *, client: httpx.Client | None = None) -> Fet
     for host in _HOSTILE_HOSTS:
         if host in lowered:
             raise JobFetchError(
-                f"{host} blocks automated fetching. Open the posting in your "
-                "browser, copy the job description text, and paste it instead."
+                f"{host} blocks automated fetching. If the posting has an "
+                "\"Apply on company website\" link, paste that URL instead; it "
+                "usually works. Otherwise copy the job description text from "
+                "your browser and paste it."
             )
 
     headers = {
@@ -159,10 +182,7 @@ def fetch_job_text(job_input: str, *, client: httpx.Client | None = None) -> Fet
         response = client.get(value, headers=headers)
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
-        raise JobFetchError(
-            f"The site returned HTTP {exc.response.status_code}. Many job boards "
-            "block bots -- paste the job description text instead."
-        ) from exc
+        raise JobFetchError(_status_message(exc.response.status_code)) from exc
     except httpx.TimeoutException as exc:
         raise JobFetchError(
             f"Fetching the URL timed out after {settings.fetch_timeout_seconds:.0f}s. "

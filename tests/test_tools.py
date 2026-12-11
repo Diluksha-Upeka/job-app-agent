@@ -71,10 +71,30 @@ def test_main_content_heuristic_strips_chrome():
     assert "footer junk" not in result.text
 
 
-def test_http_error_becomes_actionable_message():
-    client = _client(lambda r: httpx.Response(403, text="denied"))
-    with pytest.raises(JobFetchError, match="403"):
+@pytest.mark.parametrize(
+    ("status", "meaning"),
+    [
+        (404, "wasn't found"),
+        (410, "wasn't found"),
+        (403, "refused"),
+        (429, "refused"),
+        (503, "had an error"),
+        (418, "returned HTTP 418"),
+    ],
+)
+def test_http_error_message_matches_the_status(status, meaning):
+    client = _client(lambda r: httpx.Response(status, text="nope"))
+    with pytest.raises(JobFetchError, match=meaning) as info:
         fetch_job_text("https://jobs.example.com/3", client=client)
+    assert str(status) in str(info.value)
+    assert "paste" in str(info.value).lower()
+
+
+def test_not_found_is_not_blamed_on_bot_blocking():
+    client = _client(lambda r: httpx.Response(404, text="gone"))
+    with pytest.raises(JobFetchError) as info:
+        fetch_job_text("https://jobs.example.com/3", client=client)
+    assert "block" not in str(info.value)
 
 
 def test_timeout_becomes_actionable_message():
