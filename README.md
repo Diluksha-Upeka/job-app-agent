@@ -2,7 +2,7 @@
 
 **A multi-agent LangGraph system that tells you whether to apply, proves it with quotes from your resume, and only then writes the letter.**
 
-`LangGraph 1.2` · `Groq` · `FastAPI + SSE` · `Streamlit` · `SQLite checkpoints` · `128 offline tests`
+`LangGraph 1.2` · `Groq` · `FastAPI + SSE` · `Streamlit` · `SQLite checkpoints` · `129 offline tests`
 
 ![Results](docs/img/evidence.png)
 
@@ -198,11 +198,11 @@ sequenceDiagram
 
 ## The UI
 
-| Input | Human review | Cover letter + critic |
-|---|---|---|
-| ![](docs/img/input.png) | ![](docs/img/review.png) | ![](docs/img/letter.png) |
+| Input | Agents working | Human review | Letter + critic |
+|---|---|---|---|
+| ![](docs/img/input.png) | ![](docs/img/progress.png) | ![](docs/img/review.png) | ![](docs/img/letter.png) |
 
-Live pipeline stepper driven by the graph's `custom` stream, a fit-score ring, evidence cards with verbatim quotes, before/after resume diffs, and a full audit trail. All model output is HTML-escaped before rendering.
+Glass panels, system typography, and motion that respects reduced-motion settings. The progress orb is driven live by the graph's `custom` stream. Evidence rows expand to show the verbatim resume quote. All model output is HTML-escaped before rendering.
 
 ---
 
@@ -215,7 +215,7 @@ streamlit run app.py                                # UI      → :8501
 uvicorn api.main:app --port 8000                    # API     → :8000
 job-agent --job posting.txt --resume cv.pdf --auto  # CLI
 docker compose up --build                           # both, sharing one checkpoint volume
-pytest                                              # 128 tests, no API key needed
+pytest                                              # 129 tests, no API key needed
 ```
 
 <details>
