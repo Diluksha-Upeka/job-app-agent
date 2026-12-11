@@ -10,19 +10,32 @@ from collections.abc import Iterable, Mapping, Sequence
 from html import escape
 from typing import Any
 
+# Apple system colours (dark appearance).
+GREEN, BLUE, ORANGE, RED, GREY = "#30D158", "#0A84FF", "#FF9F0A", "#FF453A", "#8E8E93"
+
 VERDICTS = {
-    "strong_apply": ("Strong apply", "#34D399"),
-    "apply": ("Apply", "#60A5FA"),
-    "stretch": ("Stretch", "#FBBF24"),
-    "skip": ("Skip", "#F87171"),
+    "strong_apply": ("Strong apply", GREEN),
+    "apply": ("Apply", BLUE),
+    "stretch": ("Stretch", ORANGE),
+    "skip": ("Skip", RED),
 }
 STRENGTHS = {
-    "strong": ("Strong", "#34D399"),
-    "partial": ("Partial", "#FBBF24"),
-    "none": ("No evidence", "#F87171"),
+    "strong": ("Strong", GREEN),
+    "partial": ("Partial", ORANGE),
+    "none": ("Missing", RED),
 }
 
 STAGES = ("Intake", "Parse", "Score", "Route", "Review", "Write", "Critique", "Finalize")
+STAGE_TITLES = (
+    "Reading the posting",
+    "Understanding the role",
+    "Scoring your fit",
+    "Deciding the next step",
+    "Waiting for you",
+    "Writing",
+    "Critiquing the draft",
+    "Wrapping up",
+)
 PHASE_TO_STAGE = {
     "intake": 0,
     "parsing": 1,
@@ -51,32 +64,26 @@ def pct(value: float) -> float:
     return max(0.0, min(100.0, float(value)))
 
 
+def _verdict(value: Any) -> tuple[str, str]:
+    return VERDICTS.get(val(value), ("—", GREY))
+
+
 # --------------------------------------------------------------------------- #
-# Layout primitives
+# Primitives
 # --------------------------------------------------------------------------- #
 def hero(thread_id: str | None, *, compact: bool = False) -> str:
-    status = f"thread {esc(thread_id)}" if thread_id else "LangGraph · Groq · ready"
     if compact:
-        return (
-            '<div class="ja-hero is-compact"><div class="ja-title">Apply with <em>evidence</em>.</div>'
-            f'<span class="ja-pill"><i></i>{status}</span></div>'
-        )
+        pill = f'<span class="ja-pill"><i></i>{esc(thread_id[-8:])}</span>' if thread_id else ""
+        return f'<div class="ja-bar-top"><span class="ja-brand"><i></i>Job Agent</span>{pill}</div>'
     return (
-        '<div class="ja-hero">'
-        f'<span class="ja-pill"><i></i>{status}</span>'
-        '<div class="ja-title">Apply with <em>evidence</em>,<br>not optimism.</div>'
-        '<div class="ja-sub">A team of agents scores you against every requirement, '
-        "quotes your resume for each claim, and only writes the letter once a critic "
-        "signs off on it.</div></div>"
+        '<div class="ja-hero ja-rise">'
+        '<div class="ja-hero-title">Should you<br><span>apply?</span></div>'
+        '<div class="ja-hero-sub">Evidence-backed answers, in under a minute.</div></div>'
     )
 
 
-def label(number: str, text: str, hint: str = "") -> str:
-    hint_html = f'<div class="ja-hint">{esc(hint)}</div>' if hint else ""
-    return (
-        f'<div><div class="ja-label"><b>{esc(number)}</b><span>{esc(text)}</span></div>'
-        f"{hint_html}</div>"
-    )
+def label(number: str, text: str) -> str:
+    return f'<div class="ja-label"><b>{esc(number)}</b>{esc(text)}</div>'
 
 
 def chips(items: Iterable[str], tone: str = "") -> str:
@@ -87,11 +94,11 @@ def chips(items: Iterable[str], tone: str = "") -> str:
 
 
 def empty(text: str) -> str:
-    return f'<div class="ja-empty">{esc(text)}</div>'
+    return f'<div class="ja-glass ja-empty ja-rise">{esc(text)}</div>'
 
 
 def error(text: str) -> str:
-    return f'<div class="ja-card ja-error">{esc(text)}</div>'
+    return f'<div class="ja-glass ja-error ja-rise"><i></i>{esc(text)}</div>'
 
 
 def bar(value: float, colour: str | None = None) -> str:
@@ -99,14 +106,21 @@ def bar(value: float, colour: str | None = None) -> str:
     return f'<div class="ja-bar"><i style="{style}"></i></div>'
 
 
+def meter(name: str, value: float, colour: str | None = None, shown: str | None = None) -> str:
+    return (
+        f'<div class="ja-meter"><div class="ja-meter-head"><span>{esc(name)}</span>'
+        f"<b>{shown or f'{pct(value):.0f}%'}</b></div>{bar(value, colour)}</div>"
+    )
+
+
 # --------------------------------------------------------------------------- #
-# Live pipeline
+# Live progress
 # --------------------------------------------------------------------------- #
 def pipeline(events: Sequence[Mapping[str, Any]], *, running: bool) -> str:
     visited = {PHASE_TO_STAGE.get(e.get("phase", ""), 0) for e in events}
-    current = max(visited, default=-1)
+    current = max(visited, default=0)
 
-    steps = []
+    dots = []
     for i, name in enumerate(STAGES):
         if i == current and running:
             state = "active"
@@ -116,28 +130,19 @@ def pipeline(events: Sequence[Mapping[str, Any]], *, running: bool) -> str:
             state = "skipped"
         else:
             state = "pending"
-        steps.append(
-            f'<div class="ja-step is-{state}"><div class="ja-dot"></div>'
-            f'<div class="ja-step-label">{name}</div></div>'
-        )
+        dots.append(f'<span class="ja-dot is-{state}" title="{name}"></span>')
 
-    lines = "".join(
-        f'<div><time>+{float(e.get("t", 0)):.1f}s</time>'
-        f'<em>{esc(e.get("phase", ""))}</em><span>{esc(e.get("message", ""))}</span></div>'
-        for e in events[-6:]
-    )
-    if running:
-        head = "Agents working"
-    else:
-        head = "Waiting for your direction" if current == 4 else "Pipeline complete"
-    live = "ja-live" if running else "ja-live is-idle"
+    title = STAGE_TITLES[current] if running or current == 4 else "Complete"
+    message = esc(events[-1].get("message", "")) if events else "Starting…"
+    elapsed = f'{float(events[-1].get("t", 0)):.1f}s' if events else ""
+    orb = "ja-orb" if running else "ja-orb is-idle"
     return (
-        '<div class="ja-card">'
-        f'<div class="ja-run-head"><span class="{live}"></span>{head}'
-        f'<span class="ja-muted ja-mono" style="font-weight:400;font-size:.78rem">'
-        f"· {len(events)} events</span></div>"
-        f'<div class="ja-pipe">{"".join(steps)}</div>'
-        f'<div class="ja-log">{lines or "<div>Starting…</div>"}</div></div>'
+        '<div class="ja-glass ja-run ja-rise">'
+        f'<div class="{orb}"></div>'
+        f'<div class="ja-run-stage">{title}</div>'
+        f'<div class="ja-run-msg">{message}</div>'
+        f'<div class="ja-dots">{"".join(dots)}</div>'
+        f'<div class="ja-run-time">{elapsed}</div></div>'
     )
 
 
@@ -145,40 +150,27 @@ def pipeline(events: Sequence[Mapping[str, Any]], *, running: bool) -> str:
 # Scorecard
 # --------------------------------------------------------------------------- #
 def scorecard(report: Mapping[str, Any], title: str, company: str) -> str:
-    verdict_label, colour = VERDICTS.get(val(report["verdict"]), ("—", "#8A90A2"))
+    verdict_label, colour = _verdict(report["verdict"])
     fit = pct(report["fit_score"])
     # CSS conic ring, not SVG: st.html's sanitizer strips inline SVG.
     ring = (
-        f'<div class="ja-ring" style="--c:{colour};--p:{fit:.1f}">'
-        f'<div class="ja-ring-val"><strong>{fit:.0f}<small>%</small></strong>'
-        "<span>fit score</span></div></div>"
-    )
-
-    def stat(name: str, value: float, c: str | None = None) -> str:
-        return (
-            f'<div class="ja-stat"><span class="ja-eyebrow">{name}</span>'
-            f"<b>{pct(value):.0f}%</b>{bar(value, c)}</div>"
-        )
-
-    stats = (
-        stat("Must-have", report["must_have_coverage"])
-        + stat("Nice-to-have", report["nice_to_have_coverage"])
-        + stat("Overall", fit, colour)
+        f'<div class="ja-ring" style="--c:{colour};--target:{fit:.1f}">'
+        f'<div class="ja-ring-val"><b>{fit:.0f}<small>%</small></b><span>fit</span></div></div>'
     )
     return (
-        f'<div class="ja-card"><div class="ja-score">{ring}<div>'
-        f'<span class="ja-eyebrow">{esc(company)}</span>'
+        f'<div class="ja-glass ja-score ja-rise">{ring}'
+        f'<div><div class="ja-company">{esc(company)}</div>'
         f'<div class="ja-role">{esc(title)}</div>'
-        f'<span class="ja-verdict" style="--c:{colour}">{verdict_label}</span>'
-        f'<div class="ja-stats">{stats}</div></div></div></div>'
+        f'<span class="ja-verdict" style="--c:{colour}">{verdict_label}</span></div>'
+        f'<div>{meter("Must-have", report["must_have_coverage"])}'
+        f'{meter("Nice-to-have", report["nice_to_have_coverage"])}</div></div>'
     )
 
 
 def blocking_gaps(gaps: Sequence[str]) -> str:
     return (
-        '<div class="ja-card ja-alert"><h4>Unmet must-haves</h4>'
-        "<p>These are what a recruiter screen filters on.</p>"
-        f"{chips(gaps, 'red')}</div>"
+        '<div class="ja-glass ja-strip ja-rise" style="--i:1">'
+        f'<span class="ja-strip-label">Missing</span>{chips(gaps, "red")}</div>'
     )
 
 
@@ -191,66 +183,64 @@ def evidence(assessments: Sequence[Any]) -> str:
         assessments,
         key=lambda a: (val(a.criticality) != "must_have", order.get(val(a.strength), 3)),
     )
-    counts = {k: sum(val(a.strength) == k for a in assessments) for k in STRENGTHS}
-    summary = '<div class="ja-summary">' + "".join(
-        f'<span style="--c:{STRENGTHS[k][1]}">{counts[k]} {STRENGTHS[k][0].lower()}</span>'
-        for k in STRENGTHS
-    ) + "</div>"
+    tiles = "".join(
+        f'<div class="ja-glass ja-tile ja-rise" style="--i:{i};--c:{colour}">'
+        f"<b>{sum(val(a.strength) == key for a in assessments)}</b><span>{name}</span></div>"
+        for i, (key, (name, colour)) in enumerate(STRENGTHS.items())
+    )
 
-    cards = []
+    rows = []
     for a in ranked:
-        name, colour = STRENGTHS.get(val(a.strength), ("?", "#8A90A2"))
+        _, colour = STRENGTHS.get(val(a.strength), ("?", GREY))
         must = val(a.criticality) == "must_have"
-        tag = '<span class="ja-chip is-violet">must-have</span>' if must else '<span class="ja-chip">nice-to-have</span>'
+        tag = '<span class="ja-tag is-must">Must</span>' if must else '<span class="ja-tag">Nice</span>'
         quote = (
             f'<blockquote class="ja-quote">{esc(a.evidence)}</blockquote>'
             if a.evidence
-            else '<div class="ja-none">No supporting evidence found in the resume.</div>'
+            else '<div class="ja-none">Nothing in your resume backs this up.</div>'
         )
-        reason = f'<div class="ja-reason">{esc(a.reasoning)}</div>' if a.reasoning else ""
-        cards.append(
-            f'<div class="ja-ev" style="--c:{colour}"><div class="ja-ev-top">'
-            f'<span class="ja-badge">{name}</span>{tag}'
-            f'<span class="ja-conf">{bar(a.confidence * 100, colour)}{a.confidence:.0%}</span></div>'
-            f'<div class="ja-ev-req">{esc(a.requirement_text or a.requirement_id)}</div>'
-            f"{quote}{reason}</div>"
+        reason = f"<span>{esc(a.reasoning)}</span>" if a.reasoning else ""
+        rows.append(
+            f'<details class="ja-ev"><summary><i style="--c:{colour}"></i>'
+            f'<span class="ja-ev-req">{esc(a.requirement_text or a.requirement_id)}</span>'
+            f'{tag}<span class="ja-chev"></span></summary>'
+            f'<div class="ja-ev-body">{quote}<div class="ja-ev-meta">'
+            f"{bar(a.confidence * 100, colour)}<span>{a.confidence:.0%} sure</span>{reason}</div></div></details>"
         )
-    return summary + f'<div class="ja-grid">{"".join(cards)}</div>'
+    return (
+        f'<div class="ja-tiles">{tiles}</div>'
+        f'<div class="ja-glass ja-list ja-rise" style="--i:3">{"".join(rows)}</div>'
+    )
 
 
 def gap_plan(gaps: Any) -> str:
-    verdict_label, colour = VERDICTS.get(val(gaps.recommended_verdict), ("—", "#8A90A2"))
+    verdict_label, colour = _verdict(gaps.recommended_verdict)
     head = (
-        '<div class="ja-card" style="margin-bottom:.9rem">'
-        '<span class="ja-eyebrow">Recommendation</span>'
-        f'<div style="margin:.6rem 0 .8rem"><span class="ja-verdict" style="--c:{colour}">{verdict_label}</span></div>'
-        f'<p style="margin:0;color:#CFD3DE;line-height:1.65">{esc(gaps.overall_assessment)}</p></div>'
+        '<div class="ja-glass ja-rise" style="margin-bottom:.9rem">'
+        f'<span class="ja-verdict" style="--c:{colour}">{verdict_label}</span>'
+        f'<p class="ja-lede">{esc(gaps.overall_assessment)}</p></div>'
     )
     cards = []
-    for remedy in gaps.remedies:
+    for i, remedy in enumerate(gaps.remedies, 1):
         must = val(remedy.criticality) == "must_have"
-        tag = '<span class="ja-chip is-red">must-have</span>' if must else '<span class="ja-chip">nice-to-have</span>'
-        reframe = (
-            f"<dt>Reframe</dt><dd>{esc(remedy.reframing)}</dd>" if remedy.reframing else ""
-        )
+        tag = '<span class="ja-tag is-must">Must</span>' if must else '<span class="ja-tag">Nice</span>'
+        reframe = f"<p>{esc(remedy.reframing)}</p>" if remedy.reframing else ""
         cards.append(
-            f'<div class="ja-card ja-gap"><h4>{esc(remedy.gap)} {tag}</h4>'
-            f'<dl class="ja-kv"><dt>Two weeks</dt><dd>{esc(remedy.two_week_action)}</dd>{reframe}</dl></div>'
+            f'<div class="ja-glass ja-gap ja-rise" style="--i:{i}">{tag}'
+            f"<h4>{esc(remedy.gap)}</h4><p>{esc(remedy.two_week_action)}</p>{reframe}</div>"
         )
     return head + f'<div class="ja-grid">{"".join(cards)}</div>'
 
 
 def letter(text: str) -> str:
-    return f'<div class="ja-paper">{esc(text)}</div>'
+    return f'<div class="ja-glass ja-paper ja-rise">{esc(text)}</div>'
 
 
 def critic(critique: Any, revisions: int) -> str:
-    outcome = "approved" if critique.approved else "shipped at revision cap"
+    colour = GREEN if critique.approved else ORANGE
+    status = "Approved" if critique.approved else "Shipped at cap"
     dims = "".join(
-        f'<div class="ja-dim"><div class="ja-dim-head"><span>{esc(d.name)}</span>'
-        f"<span>{d.score:.0f}/10</span></div>{bar(d.score * 10)}"
-        + (f"<p>{esc(d.issue)}</p>" if d.issue and d.score < 8 else "")
-        + "</div>"
+        f'<div class="ja-dim">{meter(d.name, d.score * 10, shown=f"{d.score:.0f}")}</div>'
         for d in critique.dimensions
     )
     fixes = ""
@@ -258,10 +248,13 @@ def critic(critique: Any, revisions: int) -> str:
         fixes = '<ul class="ja-fixes">' + "".join(
             f"<li>{esc(f)}</li>" for f in critique.required_fixes
         ) + "</ul>"
+    plural = "revision" if revisions == 1 else "revisions"
     return (
-        '<div class="ja-card"><span class="ja-eyebrow">Critic</span>'
-        f'<div class="ja-critic-score"><b>{critique.overall_score:.1f}</b><span>/ 10</span></div>'
-        f'<div class="ja-mono ja-muted" style="font-size:.74rem">{revisions} revision(s) · {outcome}</div>'
+        '<div class="ja-glass ja-critic ja-rise" style="--i:1">'
+        '<span class="ja-eyebrow">Critic</span>'
+        f'<div class="ja-critic-score"><b>{critique.overall_score:.1f}</b><span>/10</span></div>'
+        f'<span class="ja-verdict" style="--c:{colour}">{status}</span>'
+        f'<div class="ja-eyebrow" style="margin-top:.8rem">{revisions} {plural}</div>'
         f"{dims}{fixes}</div>"
     )
 
@@ -270,29 +263,35 @@ def tailored(resume: Any) -> str:
     parts = []
     if resume.headline or resume.summary:
         parts.append(
-            '<div class="ja-card" style="margin-bottom:1rem"><span class="ja-eyebrow">Suggested headline</span>'
+            '<div class="ja-glass ja-rise" style="margin-bottom:.9rem">'
+            '<span class="ja-eyebrow">Headline</span>'
             f'<div class="ja-headline">{esc(resume.headline)}</div>'
-            f'<p style="margin:0;color:#CFD3DE;line-height:1.65">{esc(resume.summary)}</p></div>'
+            f'<p style="margin:0;color:var(--text-2);font-size:15px;line-height:1.55">{esc(resume.summary)}</p></div>'
         )
-    for b in resume.rewritten_bullets:
-        was = esc(b.original) if b.original else '<span style="color:var(--faint)">new bullet</span>'
-        parts.append(
-            '<div class="ja-diff">'
-            f'<div class="ja-was"><span class="ja-eyebrow">Before</span>{was}</div>'
-            f'<div class="ja-now"><span class="ja-eyebrow">After</span>{esc(b.rewritten)}</div></div>'
+    if resume.rewritten_bullets:
+        rows = "".join(
+            '<div class="ja-change">'
+            + (f"<s>{esc(b.original)}</s>" if b.original else "")
+            + f"<div>{esc(b.rewritten)}</div></div>"
+            for b in resume.rewritten_bullets
         )
+        parts.append(f'<div class="ja-glass ja-rise" style="padding:.3rem 0;--i:1">{rows}</div>')
     if resume.skills_to_surface:
-        parts.append('<div style="margin-top:1.2rem"><span class="ja-eyebrow">Surface these skills</span>'
-                     f'<div style="margin-top:.6rem">{chips(resume.skills_to_surface, "violet")}</div></div>')
+        parts.append(f'<div class="ja-section"><span class="ja-eyebrow">Lead with</span>{chips(resume.skills_to_surface, "purple")}</div>')
     if resume.keywords_for_ats:
-        parts.append('<div style="margin-top:1.2rem"><span class="ja-eyebrow">ATS keywords</span>'
-                     f'<div style="margin-top:.6rem">{chips(resume.keywords_for_ats, "cyan")}</div></div>')
+        parts.append(f'<div class="ja-section"><span class="ja-eyebrow">ATS keywords</span>{chips(resume.keywords_for_ats, "blue")}</div>')
     return "".join(parts)
 
 
 def timeline(trace: Sequence[str]) -> str:
-    items = "".join(f"<li><b>{i:02d}</b><span>{esc(line)}</span></li>" for i, line in enumerate(trace, 1))
-    return f'<ol class="ja-tl">{items}</ol>'
+    def line(text: str) -> str:
+        node, sep, rest = text.partition(":")
+        return f"<b>{esc(node)}</b>{esc(sep + rest)}" if sep else esc(text)
+
+    items = "".join(
+        f"<li><span>{i:02d}</span><span>{line(t)}</span></li>" for i, t in enumerate(trace, 1)
+    )
+    return f'<div class="ja-glass ja-rise" style="padding:0"><ol class="ja-tl">{items}</ol></div>'
 
 
 # --------------------------------------------------------------------------- #
@@ -302,18 +301,18 @@ def sidebar(settings: Any, thread_id: str | None) -> str:
     def row(k: str, v: Any) -> str:
         return f'<div class="ja-row"><span>{esc(k)}</span><span>{esc(v)}</span></div>'
 
-    thread = f"<h5>Session</h5>{row('thread', thread_id)}" if thread_id else ""
+    thread = f"<h5>Session</h5>{row('Thread', thread_id)}" if thread_id else ""
     return (
-        '<div class="ja-side"><div class="ja-brand"><i></i>Job Agent</div>'
+        '<div class="ja-side"><span class="ja-brand"><i></i>Job Agent</span>'
         "<h5>Models</h5>"
-        + row("heavy", settings.model_heavy)
-        + row("fast", settings.model_fast)
-        + row("fallback", settings.model_fallback)
+        + row("Heavy", settings.model_heavy)
+        + row("Fast", settings.model_fast)
+        + row("Fallback", settings.model_fallback)
         + "<h5>Policy</h5>"
-        + row("advise below", f"{settings.fit_score_threshold:.0f}%")
-        + row("critic passes at", f"{settings.critic_pass_threshold:.0f}/10")
-        + row("max revisions", settings.max_revision_cycles)
-        + row("human review", "on" if settings.enable_human_review else "off")
+        + row("Advise below", f"{settings.fit_score_threshold:.0f}%")
+        + row("Critic bar", f"{settings.critic_pass_threshold:.0f}/10")
+        + row("Max revisions", settings.max_revision_cycles)
+        + row("Human review", "On" if settings.enable_human_review else "Off")
         + thread
         + "</div>"
     )

@@ -28,13 +28,13 @@ def test_analyse_review_write_flow(fake_llm, job_text, resume_text):
 
     at.text_area[0].input(job_text)
     at.text_area[1].input(resume_text)
-    _button(at, "Analyse fit").click().run()
+    _button(at, "Analyse").click().run()
 
     assert not at.exception
     assert at.session_state.phase == "review"
-    assert "fit score" in _html(at)
+    assert "ja-ring" in _html(at)
 
-    _button(at, "Write the application").click().run()
+    _button(at, "Write it").click().run()
 
     assert not at.exception
     assert at.session_state.phase == "done"
@@ -47,7 +47,7 @@ def test_analyse_review_write_flow(fake_llm, job_text, resume_text):
 def test_missing_job_posting_shows_an_error(fake_llm, resume_text):
     at = AppTest.from_file(APP, default_timeout=60).run()
     at.text_area[1].input(resume_text)
-    _button(at, "Analyse fit").click().run()
+    _button(at, "Analyse").click().run()
 
     assert at.session_state.phase == "input"
     assert "Add a job posting" in _html(at)
@@ -74,7 +74,7 @@ def test_pipeline_marks_skipped_stages():
     events = [{"phase": "intake"}, {"phase": "routing"}, {"phase": "finalizing"}]
     html = ui.pipeline(events, running=False)
     assert html.count("is-skipped") == 5  # Parse, Score, Review, Write, Critique
-    assert "Pipeline complete" in html
+    assert "Complete" in html
 
 
 def test_scorecard_accepts_plain_dicts():
@@ -89,3 +89,14 @@ def test_sidebar_renders_settings():
         critic_pass_threshold=8.0, max_revision_cycles=2, enable_human_review=True,
     )
     assert "thread-1" in ui.sidebar(settings, "thread-1")
+
+
+def test_stylesheet_survives_the_html_sanitizer():
+    # st.html drops a whole <style> block whose text contains '<' followed by a
+    # letter or '/', which silently unstyles the entire app.
+    import re
+
+    from ui.theme import CSS
+
+    body = CSS.strip().removeprefix("<style>").removesuffix("</style>")
+    assert not re.search(r"<[/\w]", body)
