@@ -39,6 +39,8 @@ WORKDIR /app
 COPY --chown=app:app src ./src
 COPY --chown=app:app api ./api
 COPY --chown=app:app app.py ./
+COPY --chown=app:app ui ./ui
+COPY --chown=app:app .streamlit ./.streamlit
 
 # Checkpoints live on a volume so a container restart does not lose a
 # suspended run that is waiting on human review.

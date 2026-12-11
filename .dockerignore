@@ -11,4 +11,3 @@ __pycache__
 data/*.sqlite
 data/*.sqlite-*
 tests
-README.md
