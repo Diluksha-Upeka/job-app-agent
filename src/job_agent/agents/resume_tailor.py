@@ -110,12 +110,14 @@ def build_tailor_subgraph():
     return inner.compile(name="resume_tailor_subgraph")
 
 
-_subgraph = None
+# Compiled at import, not lazily: compiling resolves TailorState's string
+# annotations against this module's globals, which are gone if the module has
+# been evicted from sys.modules (Streamlit's file watcher does this on edits).
+_subgraph = build_tailor_subgraph()
 
 
 def tailor_resume(state: JobAppState) -> dict:
     """Parent-graph adapter: project state in, project results out."""
-    global _subgraph
     with node_span(NODE, log):
         spec = state.get("job_spec")
         report = state.get("fit_report")
@@ -123,9 +125,6 @@ def tailor_resume(state: JobAppState) -> dict:
             return {"visited": [NODE]}
 
         emit("tailoring", "Re-angling your resume at this posting...")
-
-        if _subgraph is None:
-            _subgraph = build_tailor_subgraph()
 
         result = _subgraph.invoke(
             TailorState(
