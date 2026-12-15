@@ -72,3 +72,18 @@ def test_verifier_keeps_numbers_found_elsewhere_in_the_resume():
 
 def test_verifier_handles_a_missing_draft():
     assert _verify(TailorState())["tailored_resume"].rewritten_bullets == []
+
+
+def test_tailoring_survives_module_eviction(fake_llm, job_spec, resume_text, monkeypatch):
+    # Streamlit's file watcher deletes edited modules from sys.modules while the
+    # server keeps running. Compiling the subgraph then raised NameError
+    # because its string annotations could no longer be resolved.
+    import sys
+
+    import job_agent.agents.resume_tailor as rt
+
+    monkeypatch.delitem(sys.modules, rt.__name__)
+
+    out = rt.tailor_resume({"job_spec": job_spec, "resume_text": resume_text})
+
+    assert out["tailored_resume"].rewritten_bullets
